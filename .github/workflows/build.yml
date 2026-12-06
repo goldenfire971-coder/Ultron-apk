@@ -317,7 +317,16 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Build APK
-        run: gradle assembleDebug --no-daemon
+              run: |
+          cat > /tmp/fix.gradle <<'EOF'
+          allprojects {
+            configurations.all {
+              exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk7'
+              exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk8'
+            }
+          }
+          EOF
+          gradle assembleDebug --no-daemon -I /tmp/fix.gradle
       - uses: actions/upload-artifact@v4
         with:
           name: Ultron-APK
