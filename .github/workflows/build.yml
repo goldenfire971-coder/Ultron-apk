@@ -12,10 +12,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Generate Android project
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build APK
         run: |
+          #!/bin/bash
+          set -e
+          test -f index.html || { echo "index.html repo ke root mein nahi mili"; exit 1; }
+
           mkdir -p app/src/main/java/com/ultron/app app/src/main/assets
-          cat > settings.gradle <<'EOF_0'
+
+          cat > settings.gradle <<'EOF_A'
           pluginManagement {
               repositories {
                   google()
@@ -31,20 +39,29 @@ jobs:
           }
           rootProject.name = 'Ultron'
           include ':app'
-          EOF_0
-          cat > build.gradle <<'EOF_1'
+          EOF_A
+
+          cat > build.gradle <<'EOF_B'
           plugins {
               id 'com.android.application' version '8.5.2' apply false
           }
-          EOF_1
-          cat > gradle.properties <<'EOF_2'
+          EOF_B
+
+          cat > gradle.properties <<'EOF_C'
           android.useAndroidX=true
           org.gradle.jvmargs=-Xmx2g
-          EOF_2
-          cat > app/build.gradle <<'EOF_3'
+          EOF_C
+
+          cat > app/build.gradle <<'EOF_D'
           plugins {
               id 'com.android.application'
           }
+
+          configurations.all {
+              exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk7'
+              exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk8'
+          }
+
           android {
               namespace 'com.ultron.app'
               compileSdk 34
@@ -60,22 +77,24 @@ jobs:
                   targetCompatibility JavaVersion.VERSION_17
               }
           }
+
           dependencies {
               implementation 'androidx.appcompat:appcompat:1.7.0'
               implementation 'androidx.webkit:webkit:1.11.0'
           }
-          EOF_3
-          cat > app/src/main/AndroidManifest.xml <<'EOF_4'
+          EOF_D
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF_E'
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.INTERNET"/>
-              <uses-permission android:name="android.permission.RECORD_AUDIO"/>
-              <uses-permission android:name="android.permission.CAMERA"/>
-              <uses-permission android:name="android.permission.VIBRATE"/>
-              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+              <uses-permission android:name="android.permission.CAMERA" />
+              <uses-permission android:name="android.permission.VIBRATE" />
               <queries>
                   <intent>
-                      <action android:name="android.speech.RecognitionService"/>
+                      <action android:name="android.speech.RecognitionService" />
                   </intent>
               </queries>
               <application
@@ -89,14 +108,15 @@ jobs:
                       android:screenOrientation="portrait"
                       android:configChanges="orientation|screenSize|keyboardHidden">
                       <intent-filter>
-                          <action android:name="android.intent.action.MAIN"/>
-                          <category android:name="android.intent.category.LAUNCHER"/>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
               </application>
           </manifest>
-          EOF_4
-          cat > app/src/main/java/com/ultron/app/MainActivity.java <<'EOF_5'
+          EOF_E
+
+          cat > app/src/main/java/com/ultron/app/MainActivity.java <<'EOF_F'
           package com.ultron.app;
 
           import android.Manifest;
@@ -120,11 +140,13 @@ jobs:
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
           import android.widget.Toast;
+
           import androidx.activity.result.ActivityResultLauncher;
           import androidx.activity.result.contract.ActivityResultContracts;
           import androidx.appcompat.app.AppCompatActivity;
           import androidx.core.app.ActivityCompat;
           import androidx.webkit.WebViewAssetLoader;
+
           import java.util.ArrayList;
           import org.json.JSONObject;
 
@@ -144,6 +166,7 @@ jobs:
                       want = true;
                       h.post(() -> listen());
                   }
+
                   @JavascriptInterface
                   public void stop() {
                       want = false;
@@ -151,47 +174,56 @@ jobs:
                   }
               }
 
-              @SuppressLint("SetJavaScriptEnabled")
+              @SuppressLint({"SetJavaScriptEnabled", "JavascriptInterface"})
               @Override
               protected void onCreate(Bundle b) {
                   super.onCreate(b);
                   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                  ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA}, 1);
+                  ActivityCompat.requestPermissions(this,
+                          new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA}, 1);
+
                   fileLauncher = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), r -> {
                       if (fileCb != null) {
                           fileCb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(r.getResultCode(), r.getData()));
                           fileCb = null;
                       }
                   });
+
                   wv = new WebView(this);
                   setContentView(wv);
                   WebSettings s = wv.getSettings();
                   s.setJavaScriptEnabled(true);
                   s.setDomStorageEnabled(true);
                   s.setMediaPlaybackRequiresUserGesture(false);
+
                   final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
-                          .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this)).build();
+                          .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                          .build();
+
                   wv.setWebViewClient(new WebViewClient() {
                       @Override
-                      public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
-                          return loader.shouldInterceptRequest(r.getUrl());
+                      public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
+                          return loader.shouldInterceptRequest(req.getUrl());
                       }
+
                       @Override
-                      public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
-                          return openExternal(r.getUrl().toString());
+                      public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+                          return openExternal(req.getUrl().toString());
                       }
                   });
+
                   wv.setWebChromeClient(new WebChromeClient() {
                       @Override
                       public void onPermissionRequest(final PermissionRequest req) {
                           runOnUiThread(() -> req.grant(req.getResources()));
                       }
+
                       @Override
-                      public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                      public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams fp) {
                           if (fileCb != null) fileCb.onReceiveValue(null);
                           fileCb = cb;
                           try {
-                              fileLauncher.launch(p.createIntent());
+                              fileLauncher.launch(fp.createIntent());
                           } catch (Exception e) {
                               fileCb = null;
                               return false;
@@ -199,12 +231,13 @@ jobs:
                           return true;
                       }
                   });
+
                   wv.addJavascriptInterface(new Bridge(), "AndroidSTT");
                   wv.loadUrl("https://appassets.androidplatform.net/assets/index.html");
               }
 
               boolean openExternal(String u) {
-                  if (u.startsWith("https://appassets.androidplatform.net")) return false;
+                  if (u.startsWith("https://appassets.androidplatform.net/")) return false;
                   try {
                       Intent i;
                       if (u.startsWith("intent:")) {
@@ -212,18 +245,18 @@ jobs:
                           i.setComponent(null);
                           i.setSelector(null);
                       } else {
-                          i = new Intent(u.startsWith("tel:") ? Intent.ACTION_DIAL : Intent.ACTION_VIEW, Uri.parse(u));
+                          i = new Intent(Intent.ACTION_VIEW, Uri.parse(u));
                       }
                       i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                       startActivity(i);
                   } catch (Exception e) {
-                      Toast.makeText(this, "Ye phone is kaam ko nahi kar paya", Toast.LENGTH_SHORT).show();
+                      Toast.makeText(this, "Open nahi ho paya", Toast.LENGTH_SHORT).show();
                   }
                   return true;
               }
 
               void js(String t) {
-                  wv.evaluateJavascript("window.onNativeSpeech&&onNativeSpeech(" + JSONObject.quote(t) + ")", null);
+                  wv.evaluateJavascript("window.onNativeSpeech&&window.onNativeSpeech(" + JSONObject.quote(t) + ")", null);
               }
 
               void killSr() {
@@ -247,12 +280,14 @@ jobs:
                           public void onEndOfSpeech() {}
                           public void onPartialResults(Bundle p) {}
                           public void onEvent(int t, Bundle p) {}
+
                           public void onResults(Bundle r) {
                               running = false;
                               ArrayList<String> a = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                               if (a != null && !a.isEmpty()) js(a.get(0));
                               h.postDelayed(() -> listen(), 300);
                           }
+
                           public void onError(int e) {
                               running = false;
                               if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
@@ -296,38 +331,29 @@ jobs:
                   killSr();
               }
           }
-          EOF_5
-          cat > shim.js <<'EOF_6'
+          EOF_F
+
+          cat > shim.js <<'EOF_G'
           (function(){if(!window.AndroidSTT)return;let cur=null;
           window.onNativeSpeech=function(t){if(cur&&cur.onresult)cur.onresult({results:[[{transcript:t}]]})};
           function R(){this.lang='hi-IN'}
           R.prototype.start=function(){cur=this;AndroidSTT.start(this.lang)};
           R.prototype.abort=R.prototype.stop=function(){if(cur===this){AndroidSTT.stop();cur=null}};
           window.SpeechRecognition=window.webkitSpeechRecognition=R})();
-          EOF_6
+          EOF_G
+
           python3 - <<'PY'
-          s=open('index.html',encoding='utf-8').read()
-          shim=open('shim.js',encoding='utf-8').read()
-          t=s.replace('<html lang="hi"><head>','<html lang="hi"><head><script>'+shim+'</script>',1)
-          assert t!=s,'index.html mein head tag nahi mila'
-          open('app/src/main/assets/index.html','w',encoding='utf-8').write(t)
+          s = open('index.html', encoding='utf-8').read()
+          shim = open('shim.js', encoding='utf-8').read()
+          t = s.replace('<html lang="hi"><head>', '<html lang="hi"><head><script>' + shim + '</script>', 1)
+          assert t != s, 'index.html mein head tag nahi mila'
+          open('app/src/main/assets/index.html', 'w', encoding='utf-8').write(t)
           PY
           rm shim.js
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-      - name: Build APK
-              run: |
-          cat > /tmp/fix.gradle <<'EOF'
-          allprojects {
-            configurations.all {
-              exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk7'
-              exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk8'
-            }
-          }
-          EOF
-          gradle assembleDebug --no-daemon -I /tmp/fix.gradle
+
+          gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: Ultron-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/*.apk
+
